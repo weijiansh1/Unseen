@@ -338,6 +338,8 @@ function defaultClipProps(overrides) {
     zoomStart: 1.0, zoomEnd: 1.05,
     brightness: 0, contrast: 1.0, saturation: 1.0, warmth: 0, vignette: 0,
     transitionIn: "none", transitionDur: 0.4,
+    maskShape: "none", maskX: 50, maskY: 50, maskW: 60, maskH: 60,
+    maskFeather: 15, maskAngle: 0, maskInvert: false,
     text: "", fontSize: 54, textColor: "#ffffff", bgAlpha: 0,
     scrollText: false, textAlignSide: "center",
     volumeKeyframes: [],
@@ -694,6 +696,7 @@ function renderInspector() {
   const isAudio = c.kind === "audio" || c.kind === "video";
   const isText = c.kind === "text";
   $("#secVisual").classList.toggle("hidden", !isVisual);
+  $("#secMask").classList.toggle("hidden", !isVisual);
   $("#secColor").classList.toggle("hidden", !isVisual);
   $("#secKenBurns").classList.toggle("hidden", c.kind !== "image");
   $("#secAudio").classList.toggle("hidden", !isAudio);
@@ -705,6 +708,17 @@ function renderInspector() {
   $$("#rotGroup .seg-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.rot) === c.rotation));
   $("#inspIgnoreRot").checked = !!c.ignoreRotation;
   $("#inspZoom0").value = c.zoomStart; $("#inspZoom1").value = c.zoomEnd;
+
+  const mShape = c.maskShape || "none";
+  $$("#maskShapeGroup .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mask === mShape));
+  $("#maskParams").classList.toggle("hidden", mShape === "none");
+  $("#inspMaskX").value = c.maskX ?? 50; $("#valMaskX").textContent = Math.round(c.maskX ?? 50) + "%";
+  $("#inspMaskY").value = c.maskY ?? 50; $("#valMaskY").textContent = Math.round(c.maskY ?? 50) + "%";
+  $("#inspMaskW").value = c.maskW ?? 60; $("#valMaskW").textContent = Math.round(c.maskW ?? 60) + "%";
+  $("#inspMaskH").value = c.maskH ?? 60; $("#valMaskH").textContent = Math.round(c.maskH ?? 60) + "%";
+  $("#inspMaskFeather").value = c.maskFeather ?? 15; $("#valMaskFeather").textContent = Math.round(c.maskFeather ?? 15) + "%";
+  $("#inspMaskAngle").value = c.maskAngle ?? 0; $("#valMaskAngle").textContent = Math.round(c.maskAngle ?? 0) + "°";
+  $("#inspMaskInvert").checked = !!c.maskInvert;
 
   $("#inspBri").value = c.brightness || 0; $("#valBri").textContent = (c.brightness || 0).toFixed(2);
   $("#inspCon").value = c.contrast ?? 1; $("#valCon").textContent = (c.contrast ?? 1).toFixed(2);
@@ -752,6 +766,22 @@ function bindInspectorInputs() {
   });
   $("#inspZoom0").onchange = (e) => upd((c) => (c.zoomStart = Number(e.target.value) || 1));
   $("#inspZoom1").onchange = (e) => upd((c) => (c.zoomEnd = Number(e.target.value) || 1.05));
+
+  // Mask controls
+  $$("#maskShapeGroup .seg-btn").forEach((btn) => {
+    btn.onclick = () => upd((c) => {
+      c.maskShape = btn.dataset.mask;
+      $$("#maskShapeGroup .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      $("#maskParams").classList.toggle("hidden", c.maskShape === "none");
+    });
+  });
+  $("#inspMaskX").oninput = (e) => upd((c) => { c.maskX = Number(e.target.value); $("#valMaskX").textContent = c.maskX + "%"; });
+  $("#inspMaskY").oninput = (e) => upd((c) => { c.maskY = Number(e.target.value); $("#valMaskY").textContent = c.maskY + "%"; });
+  $("#inspMaskW").oninput = (e) => upd((c) => { c.maskW = Number(e.target.value); $("#valMaskW").textContent = c.maskW + "%"; });
+  $("#inspMaskH").oninput = (e) => upd((c) => { c.maskH = Number(e.target.value); $("#valMaskH").textContent = c.maskH + "%"; });
+  $("#inspMaskFeather").oninput = (e) => upd((c) => { c.maskFeather = Number(e.target.value); $("#valMaskFeather").textContent = c.maskFeather + "%"; });
+  $("#inspMaskAngle").oninput = (e) => upd((c) => { c.maskAngle = Number(e.target.value); $("#valMaskAngle").textContent = c.maskAngle + "°"; });
+  $("#inspMaskInvert").onchange = (e) => upd((c) => (c.maskInvert = e.target.checked));
 
   // Color LUT presets
   $$(".lut-btn").forEach((b) => {
@@ -884,6 +914,39 @@ function buildCanvasColorFilter(c) {
   return f;
 }
 
+const offCanvas = document.createElement("canvas");
+const offCtx = offCanvas.getContext("2d");
+const maskCanvas = document.createElement("canvas");
+const maskCtx = maskCanvas.getContext("2d");
+
+function drawMaskShape(mctx, c, w, h) {
+  mctx.clearRect(0, 0, w, h);
+  const cx = w * ((c.maskX ?? 50) / 100);
+  const cy = h * ((c.maskY ?? 50) / 100);
+  const mw = Math.max(4, w * ((c.maskW ?? 60) / 100));
+  const mh = Math.max(4, h * ((c.maskH ?? 60) / 100));
+  const featherPx = ((c.maskFeather ?? 15) / 100) * Math.min(w, h) * 0.14;
+
+  mctx.save();
+  if (featherPx > 0.5) mctx.filter = `blur(${featherPx.toFixed(1)}px)`;
+  mctx.translate(cx, cy);
+  if (c.maskAngle) mctx.rotate((c.maskAngle * Math.PI) / 180);
+  mctx.fillStyle = "#ffffff";
+  mctx.beginPath();
+  if (c.maskShape === "linear") {
+    mctx.rect(-w * 2, -h * 2, w * 4, h * 2);
+  } else if (c.maskShape === "mirror") {
+    mctx.rect(-w * 2, -mh / 2, w * 4, mh);
+  } else if (c.maskShape === "circle") {
+    mctx.ellipse(0, 0, mw / 2, mh / 2, 0, 0, Math.PI * 2);
+  } else if (c.maskShape === "rect") {
+    const r = Math.min(mw, mh) * 0.1;
+    mctx.roundRect(-mw / 2, -mh / 2, mw, mh, r);
+  }
+  mctx.fill();
+  mctx.restore();
+}
+
 function drawVisualClip(c, t, extraAlpha = 1.0) {
   const localT = t - c.start;
   let alpha = extraAlpha;
@@ -907,16 +970,29 @@ function drawVisualClip(c, t, extraAlpha = 1.0) {
 
   const box = getLayoutBox(c.layoutMode || "full", canvas.width, canvas.height);
   const prog = localT / Math.max(0.01, c.duration);
+  const hasMask = c.maskShape && c.maskShape !== "none";
 
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.beginPath();
-  ctx.rect(box.x, box.y, box.w, box.h);
-  ctx.clip();
+  // Draw into offscreen buffer when mask is active so destination-in/out blends cleanly onto V1!
+  let targetCtx = ctx;
+  let drawX = box.x, drawY = box.y;
+  if (hasMask) {
+    const bw = Math.max(2, Math.round(box.w)), bh = Math.max(2, Math.round(box.h));
+    if (offCanvas.width !== bw || offCanvas.height !== bh) { offCanvas.width = bw; offCanvas.height = bh; }
+    if (maskCanvas.width !== bw || maskCanvas.height !== bh) { maskCanvas.width = bw; maskCanvas.height = bh; }
+    offCtx.clearRect(0, 0, bw, bh);
+    targetCtx = offCtx;
+    drawX = 0; drawY = 0;
+  }
 
-  ctx.filter = buildCanvasColorFilter(c);
-  ctx.translate(box.x + box.w / 2, box.y + box.h / 2);
-  if (c.rotation) ctx.rotate((c.rotation * Math.PI) / 180);
+  targetCtx.save();
+  if (!hasMask) targetCtx.globalAlpha = alpha;
+  targetCtx.beginPath();
+  targetCtx.rect(drawX, drawY, box.w, box.h);
+  targetCtx.clip();
+
+  targetCtx.filter = buildCanvasColorFilter(c);
+  targetCtx.translate(drawX + box.w / 2, drawY + box.h / 2);
+  if (c.rotation) targetCtx.rotate((c.rotation * Math.PI) / 180);
 
   const rotSwap = c.rotation === 90 || c.rotation === 270;
   const effW = rotSwap ? sh : sw, effH = rotSwap ? sw : sh;
@@ -924,17 +1000,29 @@ function drawVisualClip(c, t, extraAlpha = 1.0) {
   const sCover = Math.max(box.w / effW, box.h / effH);
   const zoom = c.kind === "image" ? c.zoomStart + (c.zoomEnd - c.zoomStart) * prog : 1.0;
 
-  if (c.fitMode === "blur" && (c.layoutMode || "full") === "full") {
-    ctx.save();
-    ctx.filter = "blur(18px) brightness(0.6)";
-    ctx.drawImage(src, (-sw * sCover * 1.06) / 2, (-sh * sCover * 1.06) / 2, sw * sCover * 1.06, sh * sCover * 1.06);
-    ctx.restore();
-    ctx.drawImage(src, (-sw * sContain * zoom) / 2, (-sh * sContain * zoom) / 2, sw * sContain * zoom, sh * sContain * zoom);
+  if (c.fitMode === "blur" && (c.layoutMode || "full") === "full" && !hasMask) {
+    targetCtx.save();
+    targetCtx.filter = "blur(18px) brightness(0.6)";
+    targetCtx.drawImage(src, (-sw * sCover * 1.06) / 2, (-sh * sCover * 1.06) / 2, sw * sCover * 1.06, sh * sCover * 1.06);
+    targetCtx.restore();
+    targetCtx.drawImage(src, (-sw * sContain * zoom) / 2, (-sh * sContain * zoom) / 2, sw * sContain * zoom, sh * sContain * zoom);
   } else {
     const sc = (c.fitMode === "cover" ? sCover : sContain) * zoom;
-    ctx.drawImage(src, (-sw * sc) / 2, (-sh * sc) / 2, sw * sc, sh * sc);
+    targetCtx.drawImage(src, (-sw * sc) / 2, (-sh * sc) / 2, sw * sc, sh * sc);
   }
-  ctx.restore();
+  targetCtx.restore();
+
+  if (hasMask) {
+    drawMaskShape(maskCtx, c, offCanvas.width, offCanvas.height);
+    offCtx.save();
+    offCtx.globalCompositeOperation = c.maskInvert ? "destination-out" : "destination-in";
+    offCtx.drawImage(maskCanvas, 0, 0);
+    offCtx.restore();
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(offCanvas, box.x, box.y, box.w, box.h);
+    ctx.restore();
+  }
 
   // Vignette overlay
   if ((c.vignette || 0) > 0.02) {

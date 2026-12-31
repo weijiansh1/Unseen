@@ -299,6 +299,7 @@ button { font-family: inherit; color: inherit; }
 .insp-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
 .insp-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 .seg-group-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.seg-group-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
 .seg-btn {
   height: 24px; background: var(--bg-frame); border: 1px solid var(--border-strong); color: var(--text-secondary);
   border-radius: 4px; cursor: pointer; font-size: 11px;

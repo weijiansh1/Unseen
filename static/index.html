@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Unseen · Local-First Video Editing Workbench</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2.6" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.7" />
 </head>
 <body>
   <div id="app" class="nle-shell">
@@ -241,6 +241,32 @@
             </div>
           </div>
 
+          <div id="secMask" class="insp-group">
+            <div class="insp-title">蒙板 (Mask)</div>
+            <div class="seg-group-5" id="maskShapeGroup">
+              <button data-mask="none" class="seg-btn active">无</button>
+              <button data-mask="linear" class="seg-btn">线性</button>
+              <button data-mask="mirror" class="seg-btn">镜面</button>
+              <button data-mask="circle" class="seg-btn">圆形</button>
+              <button data-mask="rect" class="seg-btn">矩形</button>
+            </div>
+            <div id="maskParams" class="hidden mt8">
+              <div class="insp-grid-2">
+                <div><div class="insp-row"><span>位置 X</span><span id="valMaskX" class="insp-val">50%</span></div><input id="inspMaskX" class="ctrl-range" type="range" min="0" max="100" step="1" value="50" /></div>
+                <div><div class="insp-row"><span>位置 Y</span><span id="valMaskY" class="insp-val">50%</span></div><input id="inspMaskY" class="ctrl-range" type="range" min="0" max="100" step="1" value="50" /></div>
+              </div>
+              <div class="insp-grid-2">
+                <div><div class="insp-row"><span>宽度</span><span id="valMaskW" class="insp-val">60%</span></div><input id="inspMaskW" class="ctrl-range" type="range" min="5" max="100" step="1" value="60" /></div>
+                <div><div class="insp-row"><span>高度</span><span id="valMaskH" class="insp-val">60%</span></div><input id="inspMaskH" class="ctrl-range" type="range" min="5" max="100" step="1" value="60" /></div>
+              </div>
+              <div class="insp-row"><span>羽化 (柔和边缘)</span><span id="valMaskFeather" class="insp-val">15%</span></div>
+              <input id="inspMaskFeather" class="ctrl-range" type="range" min="0" max="100" step="1" value="15" />
+              <div class="insp-row"><span>旋转角度</span><span id="valMaskAngle" class="insp-val">0°</span></div>
+              <input id="inspMaskAngle" class="ctrl-range" type="range" min="-180" max="180" step="1" value="0" />
+              <label class="check-row"><input id="inspMaskInvert" type="checkbox" /><span>反转蒙板（挖空内部）</span></label>
+            </div>
+          </div>
+
           <div id="secColor" class="insp-group">
             <div class="insp-title">调色滤镜</div>
             <div class="seg-group-4">
@@ -451,6 +477,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=2.5"></script>
+  <script src="/static/app.js?v=2.7"></script>
 </body>
 </html>

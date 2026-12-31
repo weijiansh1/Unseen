@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from scipy.io import wavfile
 from scipy.signal import butter, sosfilt
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
@@ -410,6 +410,15 @@ class ExportClip(BaseModel):
     # Transitions
     transitionIn: str = "none"   # none, fade, dissolve, flash
     transitionDur: float = 0.4
+    # Mask (蒙板)
+    maskShape: str = "none"      # none, linear, mirror, circle, rect
+    maskX: float = 50.0          # 0..100 %
+    maskY: float = 50.0          # 0..100 %
+    maskW: float = 60.0          # 5..100 %
+    maskH: float = 60.0          # 5..100 %
+    maskFeather: float = 15.0    # 0..100 %
+    maskAngle: float = 0.0       # -180..180 deg
+    maskInvert: bool = False
     # Text / Scroll
     text: str = ""
     fontSize: int = 54
@@ -934,6 +943,37 @@ def build_color_filters(c: ExportClip) -> List[str]:
     return flt
 
 
+def generate_mask_png(c: ExportClip, w: int, h: int, out_png: Path):
+    """Render an 8-bit grayscale alpha mask PNG with smooth Gaussian feathering & rotation."""
+    mask = Image.new("L", (w, h), 0)
+    draw = ImageDraw.Draw(mask)
+    cx = int(w * (c.maskX / 100.0))
+    cy = int(h * (c.maskY / 100.0))
+    mw = max(4, int(w * (c.maskW / 100.0)))
+    mh = max(4, int(h * (c.maskH / 100.0)))
+
+    if c.maskShape == "linear":
+        # Top half visible above cy (rotatable)
+        draw.rectangle([-w, -h, w * 2, cy], fill=255)
+    elif c.maskShape == "mirror":
+        # Horizontal band centered at cy with height mh
+        draw.rectangle([-w, cy - mh // 2, w * 2, cy + mh // 2], fill=255)
+    elif c.maskShape == "circle":
+        draw.ellipse([cx - mw // 2, cy - mh // 2, cx + mw // 2, cy + mh // 2], fill=255)
+    elif c.maskShape == "rect":
+        rad = min(mw, mh) // 10
+        draw.rounded_rectangle([cx - mw // 2, cy - mh // 2, cx + mw // 2, cy + mh // 2], radius=rad, fill=255)
+
+    if abs(c.maskAngle) > 0.5:
+        mask = mask.rotate(-c.maskAngle, resample=Image.BILINEAR, center=(cx, cy), fillcolor=0)
+    if c.maskFeather > 0.5:
+        blur_r = max(1.0, (c.maskFeather / 100.0) * min(w, h) * 0.14)
+        mask = mask.filter(ImageFilter.GaussianBlur(radius=blur_r))
+    if c.maskInvert:
+        mask = ImageOps.invert(mask)
+    mask.save(out_png)
+
+
 def layout_box(mode: str, W: int, H: int):
     """Return (box_w, box_h, x, y) for layoutMode."""
     if mode == "left_half":
@@ -1079,6 +1119,15 @@ def run_export_job(job_id: str, req: ExportReq):
             # Position inside full WxH if layoutMode != full and pad_full
             bw, bh, bx, by = layout_box(c.layoutMode, W, H) if pad_full else (box_w, box_h, 0, 0)
 
+            if pad_full and c.layoutMode != "full":
+                pass  # handled below
+
+            # Optional Mask PNG path (for V1 black-bg blend or V2 transparent alphamerge)
+            mask_png = None
+            if c.maskShape and c.maskShape != "none":
+                mask_png = out_p.with_suffix(".mask.png")
+                generate_mask_png(c, bw, bh, mask_png)
+
             if c.kind == "image":
                 n_frames = max(1, int(round(dur * FPS)))
                 dz = (c.zoomEnd - c.zoomStart) / max(1, n_frames - 1)
@@ -1089,18 +1138,33 @@ def run_export_job(job_id: str, req: ExportReq):
                     *color_filters,
                     *fade_filters,
                 ]
-                if pad_full and c.layoutMode != "full":
-                    vf.append(f"pad={W}:{H}:{bx}:{by}:color=#0E0E10")
-                vf.append("format=yuv420p")
-                subprocess.run(
-                    ["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", src, "-vf", ",".join(vf), "-t", f"{dur:.4f}", *V_ENC, str(out_p)],
-                    check=True,
-                )
+                if mask_png and pad_full:
+                    # Apply mask onto #0E0E10 background for V1
+                    pad_step = f",pad={W}:{H}:{bx}:{by}:color=#0E0E10" if c.layoutMode != "full" else ""
+                    fc = (
+                        f"[0:v]{','.join(vf)},format=rgba[fg];"
+                        f"[1:v]format=gray[mk];"
+                        f"[fg][mk]alphamerge[masked];"
+                        f"color=c=#0E0E10:s={bw}x{bh}:r={FPS}:d={dur:.4f}[bg];"
+                        f"[bg][masked]overlay=0:0:shortest=1{pad_step},format=yuv420p[vout]"
+                    )
+                    subprocess.run(
+                        ["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", src, "-loop", "1", "-i", str(mask_png), "-filter_complex", fc, "-map", "[vout]", "-t", f"{dur:.4f}", *V_ENC, str(out_p)],
+                        check=True,
+                    )
+                else:
+                    if pad_full and c.layoutMode != "full":
+                        vf.append(f"pad={W}:{H}:{bx}:{by}:color=#0E0E10")
+                    vf.append("format=yuv420p")
+                    subprocess.run(
+                        ["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", src, "-vf", ",".join(vf), "-t", f"{dur:.4f}", *V_ENC, str(out_p)],
+                        check=True,
+                    )
             else:
                 spd = max(0.25, min(4.0, c.speed))
                 raw_dur = dur * spd + 0.15
                 in_prefix = ["-noautorotate"] if c.ignoreRotation else []
-                if c.fitMode == "blur" and c.layoutMode == "full":
+                if c.fitMode == "blur" and c.layoutMode == "full" and not mask_png:
                     pre = f"setpts={1.0/spd:.6f}*PTS,fps={FPS}" + ("," + ",".join(rot_filters) if rot_filters else "")
                     post = ("," + ",".join(color_filters) if color_filters else "") + ("," + ",".join(fade_filters) if fade_filters else "") + ",format=yuv420p"
                     fc = (
@@ -1116,13 +1180,27 @@ def run_export_job(job_id: str, req: ExportReq):
                 else:
                     fit_vf = f"scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh}" if c.fitMode == "cover" else f"scale={bw}:{bh}:force_original_aspect_ratio=decrease,pad={bw}:{bh}:(ow-iw)/2:(oh-ih)/2:color=#0E0E10"
                     vf = [f"setpts={1.0/spd:.6f}*PTS", *rot_filters, fit_vf, f"fps={FPS}", *color_filters, *fade_filters]
-                    if pad_full and c.layoutMode != "full":
-                        vf.append(f"pad={W}:{H}:{bx}:{by}:color=#0E0E10")
-                    vf.append("format=yuv420p")
-                    subprocess.run(
-                        ["ffmpeg", "-y", "-v", "error", *in_prefix, "-ss", f"{c.inPoint:.3f}", "-i", src, "-t", f"{raw_dur:.3f}", "-vf", ",".join(vf), "-t", f"{dur:.4f}", *V_ENC, str(out_p)],
-                        check=True,
-                    )
+                    if mask_png and pad_full:
+                        pad_step = f",pad={W}:{H}:{bx}:{by}:color=#0E0E10" if c.layoutMode != "full" else ""
+                        fc = (
+                            f"[0:v]{','.join(vf)},format=rgba[fg];"
+                            f"[1:v]format=gray[mk];"
+                            f"[fg][mk]alphamerge[masked];"
+                            f"color=c=#0E0E10:s={bw}x{bh}:r={FPS}:d={dur:.4f}[bg];"
+                            f"[bg][masked]overlay=0:0:shortest=1{pad_step},format=yuv420p[vout]"
+                        )
+                        subprocess.run(
+                            ["ffmpeg", "-y", "-v", "error", *in_prefix, "-ss", f"{c.inPoint:.3f}", "-i", src, "-t", f"{raw_dur:.3f}", "-loop", "1", "-i", str(mask_png), "-filter_complex", fc, "-map", "[vout]", "-t", f"{dur:.4f}", *V_ENC, str(out_p)],
+                            check=True,
+                        )
+                    else:
+                        if pad_full and c.layoutMode != "full":
+                            vf.append(f"pad={W}:{H}:{bx}:{by}:color=#0E0E10")
+                        vf.append("format=yuv420p")
+                        subprocess.run(
+                            ["ffmpeg", "-y", "-v", "error", *in_prefix, "-ss", f"{c.inPoint:.3f}", "-i", src, "-t", f"{raw_dur:.3f}", "-vf", ",".join(vf), "-t", f"{dur:.4f}", *V_ENC, str(out_p)],
+                            check=True,
+                        )
 
         def render_v1_piece(idx: int, item: Dict[str, Any]) -> Path:
             out_p = work / f"v1_{idx:03d}.mp4"
@@ -1146,26 +1224,36 @@ def run_export_job(job_id: str, req: ExportReq):
         v_cur = work / "v1_base.mp4"
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(v_cat), "-c", "copy", str(v_cur)], check=True)
 
-        # Overlay V2 (PiP / Split) clips if any
+        # Overlay V2 (PiP / Split / Masked Blend) clips if any
         if v2_clips:
-            job["stage"] = f"合成 V2 画中画叠层轨 ({len(v2_clips)} 段)"
+            job["stage"] = f"合成 V2 画中画与蒙板叠层 ({len(v2_clips)} 段)"
             job["progress"] = 58
             v2_rendered = []
             for idx, vc in enumerate(v2_clips):
-                bw, bh, bx, by = layout_box(vc.layoutMode if vc.layoutMode != "full" else "pip_br", W, H)
+                bw, bh, bx, by = layout_box(vc.layoutMode, W, H)
                 vp = work / f"v2_{idx:02d}.mp4"
                 render_visual_clip(vc, vp, bw, bh, pad_full=False)
-                v2_rendered.append((vc, vp, bx, by))
+                mp = vp.with_suffix(".mask.png") if (vc.maskShape and vc.maskShape != "none") else None
+                v2_rendered.append((vc, vp, mp, bx, by))
 
             cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(v_cur)]
             fc_parts = []
             prev = "[0:v]"
-            for idx, (vc, vp, bx, by) in enumerate(v2_rendered):
+            in_cursor = 1
+            for idx, (vc, vp, mp, bx, by) in enumerate(v2_rendered):
                 cmd += ["-itsoffset", f"{vc.start:.3f}", "-i", str(vp)]
-                in_i = idx + 1
+                v_idx = in_cursor
+                in_cursor += 1
                 t0, t1 = vc.start, vc.start + vc.duration
                 nxt = f"[vo{idx}]"
-                fc_parts.append(f"{prev}[{in_i}:v]overlay={bx}:{by}:enable='between(t,{t0:.3f},{t1:.3f})'{nxt}")
+                if mp and mp.exists():
+                    cmd += ["-loop", "1", "-i", str(mp)]
+                    m_idx = in_cursor
+                    in_cursor += 1
+                    fc_parts.append(f"[{v_idx}:v]format=rgba[v2fg{idx}];[{m_idx}:v]format=gray[v2mk{idx}];[v2fg{idx}][v2mk{idx}]alphamerge[v2m{idx}]")
+                    fc_parts.append(f"{prev}[v2m{idx}]overlay={bx}:{by}:enable='between(t,{t0:.3f},{t1:.3f})':shortest=0{nxt}")
+                else:
+                    fc_parts.append(f"{prev}[{v_idx}:v]overlay={bx}:{by}:enable='between(t,{t0:.3f},{t1:.3f})'{nxt}")
                 prev = nxt
             fc_parts[-1] = fc_parts[-1].rsplit("[", 1)[0] + ",format=yuv420p[vout]"
             v_next = work / "v_with_v2.mp4"
