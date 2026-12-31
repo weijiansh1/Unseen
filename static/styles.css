@@ -182,16 +182,18 @@ button { font-family: inherit; color: inherit; }
 .seg-tab.active { background: var(--bg-surface); color: #fff; font-weight: 600; }
 
 .media-grid {
-  flex: 1; overflow-y: auto; padding: 10px;
-  display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; align-content: start;
+  flex: 1; min-height: 0; overflow-y: auto; padding: 10px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: max-content; gap: 8px; align-content: start;
 }
 .media-card {
   background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius);
-  overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s;
+  overflow: hidden; display: flex; flex-direction: column; flex-shrink: 0;
+  transition: border-color .15s;
 }
 .media-card:hover { border-color: var(--border-strong); }
 .media-thumb {
-  height: 70px; background: var(--bg-frame); position: relative;
+  height: 70px; flex-shrink: 0; background: var(--bg-frame); position: relative;
   display: flex; align-items: center; justify-content: center; overflow: hidden;
 }
 .media-thumb img { width: 100%; height: 100%; object-fit: cover; }
