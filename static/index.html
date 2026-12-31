@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Unseen · Local-First Video Editing Workbench</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3.3" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.4" />
 </head>
 <body>
   <div id="app" class="nle-shell">
@@ -83,6 +83,14 @@
           <button class="seg-tab" data-filter="audio">音频</button>
           <button class="seg-tab" data-filter="presets">字卡</button>
           <button class="seg-tab" data-filter="transcript">台词</button>
+        </div>
+
+        <div id="folderTreeBox" class="folder-tree-box">
+          <div class="folder-tree-hdr" id="btnToggleTree">
+            <span>目录分类树</span>
+            <span id="treeChevron" class="tree-chev">▾</span>
+          </div>
+          <div id="folderTreeList" class="folder-tree-list"></div>
         </div>
 
         <div id="mediaGrid" class="media-grid"></div>
@@ -538,6 +546,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=3.3"></script>
+  <script src="/static/app.js?v=3.4"></script>
 </body>
 </html>

@@ -392,14 +392,17 @@ def hamming_hex(h1: str, h2: str) -> int:
         return 64
 
 
-def register_file(path: str) -> Optional[Dict[str, Any]]:
+def register_file(path: str, rel_folder: str = "") -> Optional[Dict[str, Any]]:
     abs_path = os.path.abspath(path)
     kind = classify_ext(abs_path)
     if not kind or not os.path.isfile(abs_path):
         return None
+    folder_label = rel_folder.strip("/\\") if rel_folder else os.path.basename(os.path.dirname(abs_path)) or "根目录"
     with MEDIA_LOCK:
         for item in MEDIA_ITEMS.values():
             if os.path.normcase(item["path"]) == os.path.normcase(abs_path):
+                if rel_folder and not item.get("folder"):
+                    item["folder"] = folder_label
                 return item
 
     media_id = uuid.uuid4().hex[:10]
@@ -425,6 +428,7 @@ def register_file(path: str) -> Optional[Dict[str, Any]]:
         "id": media_id,
         "name": os.path.basename(abs_path),
         "path": abs_path,
+        "folder": folder_label,
         "kind": kind,
         "size": os.path.getsize(abs_path),
         "duration": meta["duration"],
@@ -456,8 +460,8 @@ def register_file(path: str) -> Optional[Dict[str, Any]]:
 # ---------- Pydantic Models ----------
 class ScanFolderReq(BaseModel):
     folder: str
-    recursive: bool = False
-    limit: int = 80
+    recursive: bool = True
+    limit: int = 120
 
 
 class VolumeKF(BaseModel):
@@ -547,6 +551,7 @@ class AiCommandReq(BaseModel):
     playhead: float = 0.0
     bpm: Optional[float] = None
     beats: List[float] = []
+    history: List[Dict[str, str]] = []
 
 
 class TrimSilenceReq(BaseModel):
@@ -609,29 +614,32 @@ def scan_folder(req: ScanFolderReq):
     if not os.path.isdir(folder):
         raise HTTPException(400, f"目录不存在: {folder}")
 
-    found_paths: List[str] = []
+    found_pairs: List[tuple] = []
+    root_name = os.path.basename(os.path.normpath(folder)) or "根目录"
     if req.recursive:
         for root, _, files in os.walk(folder):
+            rel = os.path.relpath(root, folder)
+            rel_label = root_name if rel == "." else f"{root_name}/{rel.replace(os.sep, '/')}"
             for f in sorted(files):
                 p = os.path.join(root, f)
                 if classify_ext(p):
-                    found_paths.append(p)
-                    if len(found_paths) >= req.limit:
+                    found_pairs.append((p, rel_label))
+                    if len(found_pairs) >= req.limit:
                         break
-            if len(found_paths) >= req.limit:
+            if len(found_pairs) >= req.limit:
                 break
     else:
         for f in sorted(os.listdir(folder)):
             p = os.path.join(folder, f)
             if os.path.isfile(p) and classify_ext(p):
-                found_paths.append(p)
-                if len(found_paths) >= req.limit:
+                found_pairs.append((p, root_name))
+                if len(found_pairs) >= req.limit:
                     break
 
     with ThreadPoolExecutor(max_workers=4) as ex:
-        results = list(ex.map(register_file, found_paths))
+        results = list(ex.map(lambda pr: register_file(pr[0], pr[1]), found_pairs))
     added = [r for r in results if r]
-    return {"scanned": len(found_paths), "items": added}
+    return {"scanned": len(found_pairs), "items": added}
 
 
 @app.post("/api/upload")
@@ -931,14 +939,12 @@ def try_llm_timeline_director(req: AiCommandReq) -> Optional[Dict[str, Any]]:
         "mediaPool": media_summary,
         "clips": req.clips,
     }
-    raw = call_llm_chat(
-        [
-            {"role": "system", "content": sys_prompt},
-            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
-        ],
-        use_vision=False,
-        temperature=0.25,
-    )
+    msgs = [{"role": "system", "content": sys_prompt}]
+    for h in (req.history or [])[-8:]:
+        if h.get("role") in ("user", "assistant") and h.get("content"):
+            msgs.append({"role": h["role"], "content": h["content"]})
+    msgs.append({"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)})
+    raw = call_llm_chat(msgs, use_vision=False, temperature=0.25)
     m = re.search(r"\{.*\}", raw, re.S)
     parsed = json.loads(m.group(0) if m else raw)
     if isinstance(parsed.get("clips"), list):

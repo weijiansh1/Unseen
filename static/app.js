@@ -10,9 +10,11 @@ const state = {
   snap: true,
   ripple: true,
   filter: "all",
+  activeFolder: "__ALL__",
   bpm: null,
   beats: [],
   aspect: "16:9",
+  chatHistory: [],
   trackState: {
     T1: { muted: false, locked: false },
     V2: { muted: false, locked: false },
@@ -117,18 +119,79 @@ async function loadMediaList() {
   renderMediaPool();
 }
 
+function getItemFolder(m) {
+  if (m.folder) return m.folder;
+  if (m.path) {
+    const parts = m.path.replace(/\\/g, "/").split("/");
+    return parts.length >= 2 ? parts[parts.length - 2] : "根目录";
+  }
+  return "根目录";
+}
+
+function renderFolderTree() {
+  const list = $("#folderTreeList");
+  if (!list) return;
+  const counts = new Map();
+  let total = 0;
+  for (const m of state.media.values()) {
+    if (state.filter !== "all" && m.kind !== state.filter) continue;
+    total++;
+    const f = getItemFolder(m);
+    const parts = f.split("/").filter(Boolean);
+    let acc = "";
+    for (const part of parts) {
+      acc = acc ? `${acc}/${part}` : part;
+      counts.set(acc, (counts.get(acc) || 0) + 1);
+    }
+  }
+  list.innerHTML = "";
+  const makeRow = (key, label, depth, cnt) => {
+    const btn = document.createElement("button");
+    btn.className = "tree-row" + (state.activeFolder === key ? " active" : "");
+    btn.style.paddingLeft = (6 + depth * 12) + "px";
+    btn.innerHTML = `
+      <span class="tree-row-left">
+        <svg viewBox="0 0 24 24" style="width:12px;height:12px;opacity:.8;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <span class="tree-label" title="${key === '__ALL__' ? '全部目录' : key}">${label}</span>
+      </span>
+      <span class="tree-cnt">${cnt}</span>
+    `;
+    btn.onclick = () => {
+      state.activeFolder = key;
+      renderMediaPool();
+    };
+    list.appendChild(btn);
+  };
+  makeRow("__ALL__", "全部目录", 0, total);
+  for (const key of Array.from(counts.keys()).sort()) {
+    const parts = key.split("/");
+    makeRow(key, parts[parts.length - 1], parts.length, counts.get(key));
+  }
+}
+
 function renderMediaPool() {
   const grid = $("#mediaGrid");
   const presets = $("#presetList");
   const trPanel = $("#transcriptPanel");
-  grid.classList.toggle("hidden", state.filter === "presets" || state.filter === "transcript");
+  const treeBox = $("#folderTreeBox");
+  const isSpecial = state.filter === "presets" || state.filter === "transcript";
+  grid.classList.toggle("hidden", isSpecial);
+  treeBox.classList.toggle("hidden", isSpecial);
   presets.classList.toggle("hidden", state.filter !== "presets");
   trPanel.classList.toggle("hidden", state.filter !== "transcript");
   if (state.filter === "presets") return;
   if (state.filter === "transcript") { renderTranscriptList(); return; }
+  renderFolderTree();
   grid.innerHTML = "";
 
-  const items = Array.from(state.media.values()).filter((m) => state.filter === "all" || m.kind === state.filter);
+  const items = Array.from(state.media.values()).filter((m) => {
+    if (state.filter !== "all" && m.kind !== state.filter) return false;
+    if (state.activeFolder !== "__ALL__") {
+      const f = getItemFolder(m);
+      if (f !== state.activeFolder && !f.startsWith(state.activeFolder + "/")) return false;
+    }
+    return true;
+  });
   if (!items.length) {
     grid.innerHTML = `<div style="grid-column:1/-1;color:var(--text-sub);text-align:center;padding:24px 8px;line-height:1.6;">暂无素材。<br/>输入本地路径点「扫描」或点「+ 导入」。</div>`;
     return;
@@ -191,7 +254,7 @@ async function scanLocalFolder() {
     const res = await fetch("/api/scan-folder", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ folder, recursive: false, limit: 80 }),
+      body: JSON.stringify({ folder, recursive: true, limit: 120 }),
     });
     if (!res.ok) throw new Error((await res.json()).detail || "扫描失败");
     const data = await res.json();
@@ -434,11 +497,14 @@ async function runAiPrompt(promptText, fromChat = false) {
         playhead: state.playhead,
         bpm: state.bpm,
         beats: state.beats,
+        history: state.chatHistory.slice(-8),
       }),
     });
     const data = await res.json();
     pushUndo();
     state.clips = data.clips;
+    state.chatHistory.push({ role: "user", content: prompt }, { role: "assistant", content: data.summary || "" });
+    if (state.chatHistory.length > 16) state.chatHistory = state.chatHistory.slice(-16);
     renderAll();
     if (fromChat) appendChatMsg("ai", data.summary, true);
     showToast("✨ " + data.summary, 4000);
@@ -1482,6 +1548,11 @@ function init() {
   $("#folderInput").onkeydown = (e) => { if (e.key === "Enter") scanLocalFolder(); };
   $("#fileUpload").onchange = (e) => uploadFiles(e.target.files);
   $("#transcriptSearch").oninput = renderTranscriptList;
+  $("#btnToggleTree").onclick = () => {
+    const box = $("#folderTreeBox");
+    box.classList.toggle("collapsed");
+    $("#treeChevron").textContent = box.classList.contains("collapsed") ? "▸" : "▾";
+  };
 
   // AI Command Palette (Ctrl+K) + LLM Config
   loadAiConfigUI();
