@@ -28,7 +28,8 @@ Most modern editors either lock basic exports behind subscriptions, upload your 
 - **100% Local & Private** — Zero-copy local folder scanning (`D:\footage` → instant thumbnails & waveforms). Your raw 4K files never leave your machine.
 - **Auto 720p Proxy Engine** — Automatically transcodes heavy 4K / HEVC / 60fps / MKV clips into ultra-light 720p H.264 proxies for buttery scrubbing, then seamlessly switches back to full-resolution originals on export.
 - **BPM Beat-Grid & Auto-Snap** — Built-in low-pass kick-drum autocorrelation (`scipy`) detects exact BPM and draws beat/bar snap lines directly across the timeline.
-- **AI Command Palette (`Ctrl+K`)** — Natural-language timeline orchestration: one-click split-screen + scrolling credits, Picture-in-Picture (`V2`), sunset film grading, cross-dissolves, auto-ducking BGM under speech, and 2-second black-screen music transitions.
+- **True LLM Timeline Director & Vision Curator (`Ctrl+K`)** — Connect **DeepSeek / Gemini / OpenAI / local Ollama** (BYOK, stored locally). Let Vision models watch your footage to auto-tag scenes & quality scores, and command the LLM Director in plain language (*"pick the best 6 sunset shots, sync to 104 BPM, swap clip 8 & 9, add feathered split-screen + scrolling credits"*) with full `Ctrl+Z` undo.
+- **Feathered Masks (Linear / Mirror / Circle / Rect)** — Real-time feathered Canvas compositing + matching FFmpeg `alphamerge` export with X/Y, W/H, feather, rotation, and invert controls.
 - **Battle-Tested Editing Utilities** — `-noautorotate` phone metadata fix, `-16 LUFS` loudness normalization, leading/trailing silence auto-trim, perceptual-hash (`dHash`) duplicate photo flagging, and transcript/activity search-to-cut.
 - **GPU-Accelerated Multi-Track Export** — Auto-detects `h264_nvenc`, `h264_qsv`, and `h264_amf` with graceful CPU `libx264` fallback. Export `16:9`, `9:16` vertical, `720p`, or `4K` at `24 / 30 / 60 fps`.
 
@@ -75,7 +76,8 @@ Open **http://127.0.0.1:8788** in your browser (or double-click `start.bat` on W
 1. **专业 5 轨深色工作台**：`T1` 文字/滚字、`V2` 画中画叠层、`V1` 主视频、`A1` 背景音乐、`A2` 原声/音效；支持磁吸、波纹剪辑（删段自动前移、拉长防重叠）、`Shift+多选`、轨道独立静音/锁定与可拖动时间线分割条。
 2. **4K 自动代理（Proxy）**：导入高码率 4K / H.265 / MKV 时后台自动生成 720p 轻量代理，预览拖动丝滑不黑屏，导出自动切回原片无损画质。
 3. **BPM 鼓点自动踩点**：低频鼓点分析自动生成小节吸附线，一键按节奏对齐镜头。
-4. **`Ctrl+K` 悬浮 AI 剪辑指令**：支持自然语言与一键模板——「左屏花絮 + 右屏滚字」「画中画」「晚霞电影调色」「叠化转场」「音乐自动闪避」「2 秒黑屏留白切歌」。
+4. **真 · 多模型 AI 剪辑导演与视觉看片（`Ctrl+K`）**：支持自带 API Key 接入 **DeepSeek / Gemini / OpenAI / 本地 Ollama**——多模态模型自动看片打标签与评分，LLM 导演读懂素材库与时间线 JSON，直接按自然语言完成挑镜、调换顺序、BPM 踩点、写滚字文案与一键成片（支持 `Ctrl+Z` 随时撤销；未填 Key 时自动回退本地规则引擎）。
+5. **羽化蒙板系统（Mask）**：支持 **线性 / 镜面 / 圆形 / 矩形** 4 种蒙板，实时调节位置、尺寸、羽化、角度与反转，Canvas 预览与 FFmpeg `alphamerge` 导出像素级一致。
 5. **实战避坑工具箱**：忽略手机旋转元数据（`-noautorotate`）、`-16 LUFS` 响度标准化、一键去头尾静音、64 位感知哈希重复照片标记、以及台词/高能语音段检索直切时间线。
 6. **自动显卡硬件加速**：自动探测 `NVENC / Intel QSV / AMD AMF`，支持横屏 `1080p`、竖屏 `9:16`（视频号/抖音）与 `4K` 多帧率导出。
 

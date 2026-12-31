@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Unseen · Local-First Video Editing Workbench</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2.8" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.0" />
 </head>
 <body>
   <div id="app" class="nle-shell">
@@ -404,11 +404,37 @@
     <div class="cmd-card">
       <div class="cmd-input-row">
         <svg class="cmd-icon" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10.5l-5.2 3.4 1.9 6.1L12 16.5 7.3 20l1.9-6.1L4 10.5l6.1-1.7z"/></svg>
-        <input id="aiPromptInput" class="cmd-input" type="text" placeholder="输入 AI 剪辑指令，回车执行（如：做成左屏花絮右屏滚字、全部加晚霞电影调色）" />
+        <input id="aiPromptInput" class="cmd-input" type="text" placeholder="直接对 AI 导演说话（如：挑最好的 5 个镜头按 BPM 卡点，最后 8 秒做左屏花絮右屏滚字）" />
         <button id="btnRunAi" class="btn-primary compact">执行</button>
+        <button id="btnToggleAiCfg" class="btn-subtle compact" title="配置 OpenAI / Gemini / DeepSeek / Ollama">模型设置</button>
       </div>
-      <div class="cmd-section-label">一键模板与常用操作</div>
+
+      <!-- Collapsible LLM API Config Panel -->
+      <div id="aiCfgBox" class="ai-cfg-box hidden">
+        <div class="cmd-section-label" style="padding:0 0 6px;">接入真大模型（支持 DeepSeek / Gemini / OpenAI / 本地 Ollama）</div>
+        <div class="seg-group-4" style="margin-bottom:8px;">
+          <button class="seg-btn ai-preset-btn" data-url="https://api.deepseek.com/v1" data-m="deepseek-chat" data-vm="deepseek-chat">DeepSeek</button>
+          <button class="seg-btn ai-preset-btn" data-url="https://generativelanguage.googleapis.com/v1beta/openai" data-m="gemini-2.5-flash" data-vm="gemini-2.5-flash">Gemini</button>
+          <button class="seg-btn ai-preset-btn" data-url="https://api.openai.com/v1" data-m="gpt-4o-mini" data-vm="gpt-4o-mini">OpenAI</button>
+          <button class="seg-btn ai-preset-btn" data-url="http://127.0.0.1:11434/v1" data-m="qwen2.5:7b" data-vm="llava">Ollama</button>
+        </div>
+        <div class="insp-grid-2">
+          <div><div class="insp-sub">API Base URL</div><input id="cfgBaseUrl" class="ctrl-input" placeholder="https://api.deepseek.com/v1" /></div>
+          <div><div class="insp-sub">API Key（本地保存，不上传）</div><input id="cfgApiKey" type="password" class="ctrl-input" placeholder="sk-... (Ollama 可留空)" /></div>
+        </div>
+        <div class="insp-grid-2 mt6">
+          <div><div class="insp-sub">剪辑导演模型 (LLM)</div><input id="cfgModel" class="ctrl-input" placeholder="deepseek-chat / gemini-2.5-flash" /></div>
+          <div><div class="insp-sub">视觉看片模型 (Vision)</div><input id="cfgVisionModel" class="ctrl-input" placeholder="gemini-2.5-flash / gpt-4o-mini" /></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
+          <span id="aiCfgStatus" class="insp-sub" style="margin:0;">当前：本地规则引擎（填入 Key 即启用真 LLM 导演）</span>
+          <button id="btnSaveAiCfg" class="btn-primary compact">保存配置</button>
+        </div>
+      </div>
+
+      <div class="cmd-section-label">实战派 AI 工作流与快捷模板</div>
       <div class="cmd-list">
+        <button id="btnBatchVisionTag" class="cmd-item"><span>AI 视觉看片：自动给素材库打标签与评分</span><span class="cmd-hint">多模态选片</span></button>
         <button class="cmd-item ai-chip" data-cmd="做成左屏花絮右屏滚字"><span>左屏花絮 + 右屏滚动字幕</span><span class="cmd-hint">分屏排版</span></button>
         <button class="cmd-item ai-chip" data-cmd="设为画中画"><span>将选中片段设为右下角画中画</span><span class="cmd-hint">V2 叠层</span></button>
         <button class="cmd-item ai-chip" data-cmd="全部加晚霞电影调色"><span>全片应用「晚霞电影」调色与暗角</span><span class="cmd-hint">调色</span></button>
@@ -477,6 +503,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=2.7"></script>
+  <script src="/static/app.js?v=3.0"></script>
 </body>
 </html>

@@ -143,6 +143,7 @@ function renderMediaPool() {
       ? `<span class="proxy-tag building" title="后台生成代理中">代理中</span>` : "";
 
     const dupBadge = m.isDuplicate ? `<span class="dup-tag" title="与 ${m.duplicateOf || '其他照片'} 高度相似">疑似重复</span>` : "";
+    const aiBadge = m.aiTags?.length ? `<span class="ai-score-tag" title="${m.aiDesc || ''}">${m.aiTags[0]} · ${m.aiScore || 8}分</span>` : "";
     const v2Btn = m.kind !== "audio" ? `<button class="card-btn v2-btn" data-act="addV2" title="添加到 V2 画中画轨">+ V2</button>` : "";
     const bpmBtn = (m.kind === "audio" || (m.kind === "video" && m.hasAudio))
       ? `<button class="card-btn bpm-btn" data-act="bpm">${m.bpm ? m.bpm + "B" : "BPM"}</button>` : "";
@@ -154,7 +155,7 @@ function renderMediaPool() {
         ${thumbHtml}
         <span class="media-kind-tag ${tagCls}">${tagLbl}</span>
         ${proxyBadge}
-        ${dupBadge}
+        ${dupBadge || aiBadge}
         <span class="media-dur">${fmtTime(m.duration)}</span>
       </div>
       <div class="media-info">
@@ -294,11 +295,62 @@ function renderTranscriptList() {
   }
 }
 
-// ---------- AI Natural-Language Assistant ----------
+// ---------- AI Config, Vision Tagging & Natural-Language Director ----------
+async function loadAiConfigUI() {
+  try {
+    const res = await fetch("/api/ai-config");
+    const cfg = await res.json();
+    $("#cfgBaseUrl").value = cfg.baseUrl || "";
+    $("#cfgModel").value = cfg.model || "";
+    $("#cfgVisionModel").value = cfg.visionModel || "";
+    $("#cfgApiKey").placeholder = cfg.hasKey ? `已保存 (${cfg.apiKeyMasked})，留空保持不变` : "sk-... (Ollama 可留空)";
+    $("#aiCfgStatus").textContent = cfg.hasKey || (cfg.baseUrl || "").includes("127.0.0.1")
+      ? `已接入真 LLM 导演 (${cfg.model})`
+      : "当前：本地规则引擎（填入 Key 即启用真 LLM 导演）";
+  } catch {}
+}
+
+async function saveAiConfigUI() {
+  const payload = {
+    provider: "openai_compat",
+    baseUrl: $("#cfgBaseUrl").value.trim(),
+    apiKey: $("#cfgApiKey").value.trim(),
+    model: $("#cfgModel").value.trim(),
+    visionModel: $("#cfgVisionModel").value.trim(),
+  };
+  const res = await fetch("/api/ai-config", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+  const d = await res.json();
+  $("#cfgApiKey").value = "";
+  await loadAiConfigUI();
+  showToast(`AI 模型配置已保存 (${d.model})`);
+}
+
+async function runBatchVisionTag() {
+  const visuals = Array.from(state.media.values()).filter((m) => m.kind !== "audio" && !m.aiTags?.length).slice(0, 8);
+  if (!visuals.length) return showToast("当前素材已全部打标，或素材库暂无视频/图片");
+  showToast(`正在调用视觉模型看片打标 (${visuals.length} 个素材)...`, 4000);
+  let ok = 0;
+  for (const m of visuals) {
+    const res = await fetch(`/api/ai-vision-tag/${m.id}`, { method: "POST" });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.detail || "请先点击「模型设置」配置支持视觉的模型 API", 4500);
+      return;
+    }
+    const d = await res.json();
+    m.aiTags = d.tags; m.aiDesc = d.desc; m.aiScore = d.score;
+    ok++;
+    renderMediaPool();
+  }
+  showToast(`AI 视觉看片完成：已为 ${ok} 个素材生成语义标签与评分`);
+}
+
 async function runAiPrompt(promptText) {
   const prompt = (promptText ?? $("#aiPromptInput").value).trim();
   if (!prompt) return showToast("请输入剪辑指令或点击快捷模板");
-  if (!state.clips.length) return showToast("时间线上还没有片段，请先从左侧添加素材");
+  showToast("AI 导演正在思考并编排时间线...", 3500);
   try {
     const res = await fetch("/api/ai-command", {
       method: "POST",
@@ -1294,12 +1346,23 @@ function init() {
   $("#fileUpload").onchange = (e) => uploadFiles(e.target.files);
   $("#transcriptSearch").oninput = renderTranscriptList;
 
-  // AI Command Palette (Ctrl+K)
+  // AI Command Palette (Ctrl+K) + LLM Config
+  loadAiConfigUI();
   const openAi = () => { $("#aiModal").classList.remove("hidden"); setTimeout(() => $("#aiPromptInput").focus(), 30); };
   const closeAi = () => $("#aiModal").classList.add("hidden");
   $("#btnOpenAi").onclick = openAi;
   $("#aiModal").onclick = (e) => { if (e.target.id === "aiModal") closeAi(); };
   $("#btnRunAi").onclick = () => { runAiPrompt(); closeAi(); };
+  $("#btnToggleAiCfg").onclick = () => $("#aiCfgBox").classList.toggle("hidden");
+  $("#btnSaveAiCfg").onclick = saveAiConfigUI;
+  $("#btnBatchVisionTag").onclick = () => { closeAi(); runBatchVisionTag(); };
+  $$(".ai-preset-btn").forEach((b) => {
+    b.onclick = () => {
+      $("#cfgBaseUrl").value = b.dataset.url;
+      $("#cfgModel").value = b.dataset.m;
+      $("#cfgVisionModel").value = b.dataset.vm;
+    };
+  });
   $("#aiPromptInput").onkeydown = (e) => {
     if (e.key === "Enter") { runAiPrompt(); closeAi(); }
     else if (e.key === "Escape") closeAi();

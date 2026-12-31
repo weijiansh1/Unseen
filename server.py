@@ -13,7 +13,10 @@ import re
 import uuid
 import json
 import time
+import base64
 import shutil
+import urllib.request
+import urllib.error
 import threading
 import subprocess
 from pathlib import Path
@@ -69,10 +72,63 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.mount("/thumbs", StaticFiles(directory=str(THUMB_DIR)), name="thumbs")
 
 MEDIA_DB_PATH = DATA_DIR / "media_index.json"
+AI_CFG_PATH = DATA_DIR / "ai_config.json"
 MEDIA_LOCK = threading.Lock()
 MEDIA_ITEMS: Dict[str, Dict[str, Any]] = {}
 EXPORT_JOBS: Dict[str, Dict[str, Any]] = {}
 PROXY_EXECUTOR = ThreadPoolExecutor(max_workers=2)
+
+
+def load_ai_config() -> Dict[str, str]:
+    default_cfg = {
+        "provider": "openai_compat",
+        "baseUrl": "https://api.deepseek.com/v1",
+        "apiKey": "",
+        "model": "deepseek-chat",
+        "visionModel": "gpt-4o-mini",
+    }
+    if AI_CFG_PATH.exists():
+        try:
+            saved = json.loads(AI_CFG_PATH.read_text(encoding="utf-8"))
+            default_cfg.update({k: str(v) for k, v in saved.items() if k in default_cfg})
+        except Exception:
+            pass
+    return default_cfg
+
+
+def save_ai_config(cfg: Dict[str, str]):
+    AI_CFG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def call_llm_chat(messages: List[Dict[str, Any]], use_vision: bool = False, temperature: float = 0.2) -> str:
+    """Call any OpenAI-compatible Chat Completions endpoint (DeepSeek / OpenAI / Gemini / Ollama)."""
+    cfg = load_ai_config()
+    api_key = cfg.get("apiKey", "").strip()
+    base_url = cfg.get("baseUrl", "").strip().rstrip("/")
+    model = (cfg.get("visionModel") if use_vision else cfg.get("model")) or cfg.get("model") or "deepseek-chat"
+    if not base_url:
+        raise RuntimeError("未配置模型 API Base URL")
+    if not api_key and "localhost" not in base_url and "127.0.0.1" not in base_url:
+        raise RuntimeError("未配置 API Key")
+
+    url = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
+    payload = {"model": model, "messages": messages, "temperature": temperature}
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return data["choices"][0]["message"]["content"]
+
+
+class AiConfigReq(BaseModel):
+    provider: str = "openai_compat"
+    baseUrl: str = "https://api.deepseek.com/v1"
+    apiKey: str = ""
+    model: str = "deepseek-chat"
+    visionModel: str = "gpt-4o-mini"
 
 
 # ---------- Hardware Encoder Detection ----------
@@ -736,10 +792,185 @@ def transcribe_media(media_id: str):
     return {"mediaId": media_id, "engine": engine, "segments": segments}
 
 
+# ---------- AI Configuration, Vision Tagging & True LLM Timeline Director ----------
+@app.get("/api/ai-config")
+def get_ai_config():
+    cfg = load_ai_config()
+    masked = dict(cfg)
+    k = cfg.get("apiKey", "")
+    masked["hasKey"] = bool(k)
+    masked["apiKeyMasked"] = (k[:4] + "****" + k[-4:]) if len(k) > 8 else ("****" if k else "")
+    masked["apiKey"] = ""
+    return masked
+
+
+@app.post("/api/ai-config")
+def update_ai_config(req: AiConfigReq):
+    cur = load_ai_config()
+    new_cfg = {
+        "provider": req.provider,
+        "baseUrl": req.baseUrl.strip(),
+        "apiKey": req.apiKey.strip() if req.apiKey.strip() else cur.get("apiKey", ""),
+        "model": req.model.strip(),
+        "visionModel": req.visionModel.strip() or req.model.strip(),
+    }
+    save_ai_config(new_cfg)
+    return {"saved": True, "hasKey": bool(new_cfg["apiKey"]), "model": new_cfg["model"]}
+
+
+@app.post("/api/ai-vision-tag/{media_id}")
+def ai_vision_tag(media_id: str):
+    """Inspect a representative frame with a Vision LLM to generate semantic tags, scene description, and quality score."""
+    item = MEDIA_ITEMS.get(media_id)
+    if not item or item["kind"] == "audio":
+        raise HTTPException(404, "Visual media not found")
+    thumb_path = THUMB_DIR / f"{media_id}.jpg"
+    if not thumb_path.exists():
+        generate_thumbnail(media_id, item["path"], item["kind"])
+    if not thumb_path.exists():
+        raise HTTPException(500, "无法提取缩略图")
+
+    b64 = base64.b64encode(thumb_path.read_bytes()).decode("ascii")
+    messages = [
+        {
+            "role": "system",
+            "content": "你是专业纪录片与短视频选片导演。根据画面返回严格 JSON：{\"tags\":[\"2-4个简短中文标签\"],\"desc\":\"15字以内画面描述\",\"score\":1到10整数,\"usable\":true或false}，不要输出任何额外文字。",
+        },
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": f"文件名: {item['name']}，分辨率: {item['width']}x{item['height']}，时长: {item['duration']}s。请评价画面内容与可用度。"},
+                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+            ],
+        },
+    ]
+    try:
+        raw = call_llm_chat(messages, use_vision=True, temperature=0.1)
+        m = re.search(r"\{.*\}", raw, re.S)
+        parsed = json.loads(m.group(0) if m else raw)
+        with MEDIA_LOCK:
+            MEDIA_ITEMS[media_id]["aiTags"] = parsed.get("tags", [])[:4]
+            MEDIA_ITEMS[media_id]["aiDesc"] = parsed.get("desc", "")
+            MEDIA_ITEMS[media_id]["aiScore"] = int(parsed.get("score", 7))
+        save_media_db()
+        return {"mediaId": media_id, **parsed}
+    except Exception as e:
+        raise HTTPException(400, f"视觉看片失败（请先在 Ctrl+K 配置支持视觉的模型 API）: {e}")
+
+
+def try_llm_timeline_director(req: AiCommandReq) -> Optional[Dict[str, Any]]:
+    """Use configured LLM as a real Timeline Director when an API key (or local Ollama) is configured."""
+    cfg = load_ai_config()
+    if not cfg.get("apiKey") and "localhost" not in cfg.get("baseUrl", "") and "127.0.0.1" not in cfg.get("baseUrl", ""):
+        return None
+
+    media_summary = [
+        {
+            "id": m["id"], "name": m["name"], "kind": m["kind"],
+            "duration": m["duration"], "res": f"{m['width']}x{m['height']}",
+            "fps": m["fps"], "bpm": m.get("bpm"), "isDup": m.get("isDuplicate", False),
+            "aiTags": m.get("aiTags", []), "aiDesc": m.get("aiDesc", ""), "aiScore": m.get("aiScore"),
+            "transcript": (m.get("transcript") or [])[:6],
+        }
+        for m in list(MEDIA_ITEMS.values())[:40]
+    ]
+    sys_prompt = (
+        "你是 Unseen 非线性视频剪辑工作台的 AI 剪辑导演。你精通纪录片叙事、音乐卡点、画面节奏、分屏滚字、调色与蒙板。\n"
+        "你会收到用户的自然语言剪辑需求、素材库清单(mediaPool)、当前时间线片段数组(clips)、播放头位置(playhead)和当前 BPM。\n"
+        "你可以自由：从素材库挑选新片段加入时间线、删掉指定时间之后的片段、调换两个片段顺序、修改时长/入点/变速(speed)、"
+        "设置布局(layoutMode: full/left_half/right_half/pip_br/pip_tr)、调色(brightness/contrast/saturation/warmth/vignette)、"
+        "转场(transitionIn: none/fade/dissolve/flash)、蒙板(maskShape: none/linear/mirror/circle/rect, maskFeather)、"
+        "添加或润色 T1 轨道文字/滚字(scrollText: true, textAlignSide: right_half/center)。\n"
+        "必须只返回严格 JSON：{\"summary\":\"用1-2句中文简述你做了什么剪辑改动\",\"clips\":[完整的新片段数组]}。\n"
+        "注意：保留每个已有片段的必要字段；新增片段必须有唯一 id、track(T1/V2/V1/A1/A2)、kind(video/image/audio/text)、name、start、duration、inPoint、speed。"
+    )
+    user_payload = {
+        "instruction": req.prompt,
+        "playhead": req.playhead,
+        "selectedIds": req.selectedIds,
+        "bpm": req.bpm,
+        "mediaPool": media_summary,
+        "clips": req.clips,
+    }
+    raw = call_llm_chat(
+        [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+        ],
+        use_vision=False,
+        temperature=0.25,
+    )
+    m = re.search(r"\{.*\}", raw, re.S)
+    parsed = json.loads(m.group(0) if m else raw)
+    if isinstance(parsed.get("clips"), list):
+        # Ensure required defaults on every clip returned by LLM
+        clean_clips = []
+        for c in parsed["clips"]:
+            item = {
+                "id": c.get("id") or uuid.uuid4().hex[:8],
+                "mediaId": c.get("mediaId"),
+                "track": c.get("track", "V1"),
+                "kind": c.get("kind", "video"),
+                "name": c.get("name", "AI Clip"),
+                "start": round(float(c.get("start", 0.0)), 3),
+                "duration": round(max(0.2, float(c.get("duration", 3.0))), 3),
+                "inPoint": round(max(0.0, float(c.get("inPoint", 0.0))), 3),
+                "maxDuration": float(c.get("maxDuration", 60.0)),
+                "speed": float(c.get("speed", 1.0)),
+                "volume": float(c.get("volume", 1.0)),
+                "muted": bool(c.get("muted", False)),
+                "fadeIn": float(c.get("fadeIn", 0.0)),
+                "fadeOut": float(c.get("fadeOut", 0.0)),
+                "rotation": int(c.get("rotation", 0)),
+                "ignoreRotation": bool(c.get("ignoreRotation", False)),
+                "loudnorm": bool(c.get("loudnorm", False)),
+                "fitMode": c.get("fitMode", "contain"),
+                "layoutMode": c.get("layoutMode", "full"),
+                "opacity": float(c.get("opacity", 1.0)),
+                "zoomStart": float(c.get("zoomStart", 1.0)),
+                "zoomEnd": float(c.get("zoomEnd", 1.05)),
+                "brightness": float(c.get("brightness", 0.0)),
+                "contrast": float(c.get("contrast", 1.0)),
+                "saturation": float(c.get("saturation", 1.0)),
+                "warmth": float(c.get("warmth", 0.0)),
+                "vignette": float(c.get("vignette", 0.0)),
+                "transitionIn": c.get("transitionIn", "none"),
+                "transitionDur": float(c.get("transitionDur", 0.4)),
+                "maskShape": c.get("maskShape", "none"),
+                "maskX": float(c.get("maskX", 50.0)),
+                "maskY": float(c.get("maskY", 50.0)),
+                "maskW": float(c.get("maskW", 60.0)),
+                "maskH": float(c.get("maskH", 60.0)),
+                "maskFeather": float(c.get("maskFeather", 15.0)),
+                "maskAngle": float(c.get("maskAngle", 0.0)),
+                "maskInvert": bool(c.get("maskInvert", False)),
+                "text": c.get("text", ""),
+                "fontSize": int(c.get("fontSize", 54)),
+                "textColor": c.get("textColor", "#ffffff"),
+                "bgAlpha": float(c.get("bgAlpha", 0.0)),
+                "scrollText": bool(c.get("scrollText", False)),
+                "textAlignSide": c.get("textAlignSide", "center"),
+                "volumeKeyframes": c.get("volumeKeyframes", []),
+            }
+            clean_clips.append(item)
+        return {"clips": clean_clips, "summary": f"[LLM 导演] {parsed.get('summary', '已完成智能编排')}", "engine": "llm"}
+    return None
+
+
 # ---------- AI Natural-Language Timeline Assistant ----------
 @app.post("/api/ai-command")
 def ai_command(req: AiCommandReq):
-    """Interpret natural Chinese/English editing intents and transform timeline clips cleanly."""
+    """Use real LLM Timeline Director if configured; fall back seamlessly to local deterministic engine."""
+    try:
+        llm_res = try_llm_timeline_director(req)
+        if llm_res:
+            return llm_res
+    except Exception as e:
+        # Fall through to local engine if LLM call fails, reporting note in summary
+        llm_err = str(e)
+    else:
+        llm_err = None
+
     p = req.prompt.strip()
     clips = [dict(c) for c in req.clips]
     sel = set(req.selectedIds)
