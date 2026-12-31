@@ -11,6 +11,7 @@ const state = {
   ripple: true,
   filter: "all",
   activeFolder: "__ALL__",
+  collapsedFolders: new Set(),
   bpm: null,
   beats: [],
   aspect: "16:9",
@@ -131,42 +132,68 @@ function getItemFolder(m) {
 function renderFolderTree() {
   const list = $("#folderTreeList");
   if (!list) return;
-  const counts = new Map();
-  let total = 0;
+
+  // Build hierarchical multi-level tree: node = { name, key, count, children: Map }
+  const root = { name: "全部目录", key: "__ALL__", count: 0, children: new Map() };
   for (const m of state.media.values()) {
     if (state.filter !== "all" && m.kind !== state.filter) continue;
-    total++;
+    root.count++;
     const f = getItemFolder(m);
     const parts = f.split("/").filter(Boolean);
+    let node = root;
     let acc = "";
     for (const part of parts) {
       acc = acc ? `${acc}/${part}` : part;
-      counts.set(acc, (counts.get(acc) || 0) + 1);
+      if (!node.children.has(part)) {
+        node.children.set(part, { name: part, key: acc, count: 0, children: new Map() });
+      }
+      node = node.children.get(part);
+      node.count++;
     }
   }
+
   list.innerHTML = "";
-  const makeRow = (key, label, depth, cnt) => {
-    const btn = document.createElement("button");
-    btn.className = "tree-row" + (state.activeFolder === key ? " active" : "");
-    btn.style.paddingLeft = (6 + depth * 12) + "px";
-    btn.innerHTML = `
+  const renderNode = (node, depth) => {
+    const hasKids = node.children.size > 0;
+    const isCollapsed = state.collapsedFolders.has(node.key);
+    const row = document.createElement("div");
+    row.className = "tree-row" + (state.activeFolder === node.key ? " active" : "");
+    row.style.paddingLeft = (4 + depth * 14) + "px";
+
+    const arrowHtml = hasKids
+      ? `<span class="tree-arrow" data-toggle="${node.key}">${isCollapsed ? "▸" : "▾"}</span>`
+      : `<span class="tree-arrow" style="opacity:0;">·</span>`;
+
+    row.innerHTML = `
       <span class="tree-row-left">
-        <svg viewBox="0 0 24 24" style="width:12px;height:12px;opacity:.8;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-        <span class="tree-label" title="${key === '__ALL__' ? '全部目录' : key}">${label}</span>
+        ${arrowHtml}
+        <svg viewBox="0 0 24 24" style="width:12px;height:12px;opacity:.85;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <span class="tree-label" title="${node.key === '__ALL__' ? '全部目录' : node.key}">${node.name}</span>
       </span>
-      <span class="tree-cnt">${cnt}</span>
+      <span class="tree-cnt">${node.count}</span>
     `;
-    btn.onclick = () => {
-      state.activeFolder = key;
+    const arr = row.querySelector("[data-toggle]");
+    if (arr) {
+      arr.onclick = (e) => {
+        e.stopPropagation();
+        if (state.collapsedFolders.has(node.key)) state.collapsedFolders.delete(node.key);
+        else state.collapsedFolders.add(node.key);
+        renderFolderTree();
+      };
+    }
+    row.onclick = () => {
+      state.activeFolder = node.key;
       renderMediaPool();
     };
-    list.appendChild(btn);
+    list.appendChild(row);
+
+    if (hasKids && !isCollapsed) {
+      const sortedKids = Array.from(node.children.values()).sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+      for (const kid of sortedKids) renderNode(kid, depth + 1);
+    }
   };
-  makeRow("__ALL__", "全部目录", 0, total);
-  for (const key of Array.from(counts.keys()).sort()) {
-    const parts = key.split("/");
-    makeRow(key, parts[parts.length - 1], parts.length, counts.get(key));
-  }
+
+  renderNode(root, 0);
 }
 
 function renderMediaPool() {
