@@ -12,6 +12,10 @@
 
 [English](#english) · [简体中文](#简体中文)
 
+<br/>
+
+<img src="docs/screenshot.png" alt="Unseen NLE Workbench" width="100%" />
+
 </div>
 
 ---
