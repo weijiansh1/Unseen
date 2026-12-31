@@ -73,10 +73,40 @@ app.mount("/thumbs", StaticFiles(directory=str(THUMB_DIR)), name="thumbs")
 
 MEDIA_DB_PATH = DATA_DIR / "media_index.json"
 AI_CFG_PATH = DATA_DIR / "ai_config.json"
+LIVE_WS_PATH = DATA_DIR / "live_workspace.json"
 MEDIA_LOCK = threading.Lock()
+LIVE_LOCK = threading.Lock()
 MEDIA_ITEMS: Dict[str, Dict[str, Any]] = {}
 EXPORT_JOBS: Dict[str, Dict[str, Any]] = {}
 PROXY_EXECUTOR = ThreadPoolExecutor(max_workers=2)
+
+LIVE_WORKSPACE: Dict[str, Any] = {
+    "rev": 1,
+    "projectName": "未命名剪辑工程",
+    "clips": [],
+    "bpm": None,
+    "beats": [],
+    "playhead": 0.0,
+    "updatedBy": "init",
+    "updatedAt": time.time(),
+}
+
+
+def load_live_workspace():
+    if LIVE_WS_PATH.exists():
+        try:
+            saved = json.loads(LIVE_WS_PATH.read_text(encoding="utf-8"))
+            if isinstance(saved, dict) and isinstance(saved.get("clips"), list):
+                LIVE_WORKSPACE.update(saved)
+        except Exception:
+            pass
+
+
+def save_live_workspace():
+    LIVE_WS_PATH.write_text(json.dumps(LIVE_WORKSPACE, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+load_live_workspace()
 
 
 def load_ai_config() -> Dict[str, str]:
@@ -499,6 +529,15 @@ class ExportReq(BaseModel):
 class ProjectSaveReq(BaseModel):
     name: str
     data: Dict[str, Any]
+
+
+class LiveWorkspaceReq(BaseModel):
+    projectName: Optional[str] = None
+    clips: Optional[List[Dict[str, Any]]] = None
+    bpm: Optional[float] = None
+    beats: Optional[List[float]] = None
+    playhead: Optional[float] = None
+    updatedBy: str = "ui"
 
 
 class AiCommandReq(BaseModel):
@@ -1128,6 +1167,34 @@ def ai_command(req: AiCommandReq):
         actions.append("未识别到具体操作，可试试：「做成左屏花絮右屏滚字」「全部加晚霞电影调色」「镜头加叠化转场」「音乐自动闪避」「按BPM踩点」")
 
     return {"clips": clips, "summary": "；".join(actions)}
+
+
+# ---------- Live Bidirectional Workspace Sync (UI <-> External Agents / MCP) ----------
+@app.get("/api/workspace/state")
+def get_live_workspace(since_rev: int = Query(0)):
+    with LIVE_LOCK:
+        if since_rev and since_rev == LIVE_WORKSPACE["rev"]:
+            return {"unchanged": True, "rev": LIVE_WORKSPACE["rev"]}
+        return {"unchanged": False, **LIVE_WORKSPACE}
+
+
+@app.post("/api/workspace/state")
+def update_live_workspace(req: LiveWorkspaceReq):
+    with LIVE_LOCK:
+        if req.projectName is not None:
+            LIVE_WORKSPACE["projectName"] = req.projectName
+        if req.clips is not None:
+            LIVE_WORKSPACE["clips"] = req.clips
+        if req.bpm is not None or req.beats is not None:
+            LIVE_WORKSPACE["bpm"] = req.bpm
+            LIVE_WORKSPACE["beats"] = req.beats or []
+        if req.playhead is not None:
+            LIVE_WORKSPACE["playhead"] = round(float(req.playhead), 3)
+        LIVE_WORKSPACE["rev"] = int(LIVE_WORKSPACE.get("rev", 1)) + 1
+        LIVE_WORKSPACE["updatedBy"] = req.updatedBy or "agent"
+        LIVE_WORKSPACE["updatedAt"] = time.time()
+        save_live_workspace()
+        return {"ok": True, **LIVE_WORKSPACE}
 
 
 # ---------- Project Save / Load ----------

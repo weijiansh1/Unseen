@@ -21,6 +21,8 @@ const state = {
     A2: { muted: false, locked: false },
   },
   gpuEncoder: null,
+  liveRev: 0,
+  isDragging: false,
   undoStack: [],
   redoStack: [],
 };
@@ -643,6 +645,7 @@ function onClipMouseDown(e, clip) {
   const startX = e.clientX;
   const origSnapshot = new Map(state.clips.map((c) => [c.id, { start: c.start, dur: c.duration, inP: c.inPoint }]));
   let moved = false;
+  state.isDragging = true;
 
   function onMove(ev) {
     const dx = ev.clientX - startX;
@@ -695,10 +698,12 @@ function onClipMouseDown(e, clip) {
   }
 
   function onUp() {
+    state.isDragging = false;
     window.removeEventListener("mousemove", onMove);
     window.removeEventListener("mouseup", onUp);
     renderRuler();
     updateTimecode();
+    if (moved) pushLiveWorkspace();
   }
   window.addEventListener("mousemove", onMove);
   window.addEventListener("mouseup", onUp);
@@ -712,7 +717,7 @@ function updateTimecode() {
   $("#tcCurrent").textContent = fmtTime(state.playhead);
   $("#tcTotal").textContent = fmtTime(getTimelineDuration());
 }
-function renderAll() {
+function renderAll(skipLivePush = false) {
   renderRuler();
   renderBeats();
   renderClips();
@@ -720,6 +725,56 @@ function renderAll() {
   updatePlayheadUI();
   renderFrameAt(state.playhead);
   $("#emptyHint").classList.toggle("hidden", state.clips.length > 0);
+  if (!skipLivePush) pushLiveWorkspace();
+}
+
+let _livePushTimer = null;
+function pushLiveWorkspace() {
+  clearTimeout(_livePushTimer);
+  _livePushTimer = setTimeout(async () => {
+    try {
+      const res = await fetch("/api/workspace/state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectName: $("#projectName").value.trim() || "未命名剪辑工程",
+          clips: state.clips,
+          bpm: state.bpm,
+          beats: state.beats,
+          playhead: state.playhead,
+          updatedBy: "ui",
+        }),
+      });
+      const d = await res.json();
+      if (d.rev) state.liveRev = d.rev;
+    } catch {}
+  }, 220);
+}
+
+async function pollLiveWorkspace(isInitial = false) {
+  if (state.isDragging) return;
+  try {
+    const res = await fetch(`/api/workspace/state?since_rev=${isInitial ? 0 : state.liveRev}`);
+    const d = await res.json();
+    if (d.unchanged) return;
+    if (d.rev && d.rev !== state.liveRev) {
+      const fromExternal = !isInitial && d.updatedBy && d.updatedBy !== "ui";
+      if (fromExternal) pushUndo();
+      state.liveRev = d.rev;
+      if (d.projectName) $("#projectName").value = d.projectName;
+      state.clips = d.clips || [];
+      state.bpm = d.bpm ?? null;
+      state.beats = d.beats || [];
+      if (state.bpm) {
+        $("#bpmBadge").classList.remove("hidden");
+        $("#bpmText").textContent = `${state.bpm} BPM`;
+      } else {
+        $("#bpmBadge").classList.add("hidden");
+      }
+      renderAll(true);
+      if (fromExternal) showToast(`Agent (${d.updatedBy}) 已实时同步时间线 (rev #${d.rev})`, 3200);
+    }
+  } catch {}
 }
 
 // ---------- Inspector ----------
@@ -1334,6 +1389,10 @@ function init() {
   bindInspectorInputs();
   loadCapabilities();
   loadMediaList();
+  pollLiveWorkspace(true);
+
+  // Live bidirectional sync with external MCP / Coding Agents (1s lightweight poll)
+  setInterval(() => pollLiveWorkspace(false), 1000);
 
   // Periodic proxy status refresh (every 4s while any proxy is building)
   setInterval(async () => {

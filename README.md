@@ -2,8 +2,8 @@
 
 # Unseen
 
-**Local-First, AI-Assisted Non-Linear Video Editor powered by FFmpeg.**  
-*Craft stories before the unseen universe — zero cloud upload, zero watermarks, hardware-accelerated.*
+**The First Agent-Native, Local-First Video Editor powered by FFmpeg & MCP.**  
+*Drive your live NLE timeline directly from Antigravity, Codex, Claude Code, or Cursor — zero extra API key, zero cloud upload, zero watermarks.*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
@@ -50,6 +50,26 @@ python server.py
 Open **http://127.0.0.1:8788** in your browser (or double-click `start.bat` on Windows).
 
 > **Optional**: Install `faster-whisper` (`pip install faster-whisper`) to upgrade the built-in speech-activity detector to full offline Whisper transcription.
+
+## Agent-Native MCP Integration (Zero Extra API Key!)
+
+Already using **Antigravity**, **Codex**, **Claude Code**, or **Cursor**? Connect Unseen's built-in zero-dependency MCP server (`mcp_server.py`) so your AI coding agent becomes your real-time video editor — any timeline edit your agent makes **hot-syncs live into your open browser UI** (with full `Ctrl+Z` undo):
+
+```json
+{
+  "mcpServers": {
+    "unseen-nle": {
+      "command": "python",
+      "args": ["/absolute/path/to/Unseen/mcp_server.py"],
+      "env": {
+        "UNSEEN_URL": "http://127.0.0.1:8788"
+      }
+    }
+  }
+}
+```
+
+Exposed MCP tools: `unseen_scan_folder`, `unseen_list_media`, `unseen_analyze_bpm`, `unseen_transcribe`, `unseen_get_timeline`, `unseen_set_timeline`, `unseen_run_command`, `unseen_export_video`.
 
 ## Keyboard Shortcuts
 
