@@ -1169,6 +1169,31 @@ def ai_command(req: AiCommandReq):
     return {"clips": clips, "summary": "；".join(actions)}
 
 
+# ---------- One-Click MCP Agent Connector (Antigravity / Codex / Claude Code / DeepSeek) ----------
+import connect_agent
+
+
+@app.get("/api/mcp/clients")
+def mcp_clients_status():
+    return connect_agent.get_clients_status()
+
+
+@app.post("/api/mcp/connect/{client_id}")
+def mcp_connect(client_id: str):
+    try:
+        return connect_agent.connect_client(client_id, disconnect=False)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/mcp/connect/{client_id}")
+def mcp_disconnect(client_id: str):
+    try:
+        return connect_agent.connect_client(client_id, disconnect=True)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 # ---------- Live Bidirectional Workspace Sync (UI <-> External Agents / MCP) ----------
 @app.get("/api/workspace/state")
 def get_live_workspace(since_rev: int = Query(0)):

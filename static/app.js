@@ -297,6 +297,57 @@ function renderTranscriptList() {
   }
 }
 
+let _latestMcpSnippet = "";
+async function loadAgentClientsUI() {
+  try {
+    const res = await fetch("/api/mcp/clients");
+    const data = await res.json();
+    _latestMcpSnippet = data.snippet || "";
+    const grid = $("#agentCardsGrid");
+    grid.innerHTML = "";
+    for (const c of data.clients || []) {
+      const card = document.createElement("div");
+      card.className = "agent-card" + (c.connected ? " connected" : "");
+      const isGeneric = c.id === "deepseek_harness";
+      const badge = isGeneric
+        ? `<span class="agent-status">通用 / API</span>`
+        : c.connected
+        ? `<span class="agent-status on">已连接</span>`
+        : `<span class="agent-status">${c.detected ? "已检测到" : "未连接"}</span>`;
+      const btnText = isGeneric ? "复制配置 / 切 DeepSeek" : (c.connected ? "断开连接" : "一键连接");
+      const btnCls = isGeneric ? "btn-subtle compact" : (c.connected ? "btn-subtle compact danger" : "btn-primary compact");
+
+      card.innerHTML = `
+        <div class="agent-card-top">
+          <span class="agent-name">${c.name}</span>
+          ${badge}
+        </div>
+        <div class="agent-note" title="${c.configPath}">${c.note}</div>
+        <button class="${btnCls}" style="width:100%;">${btnText}</button>
+      `;
+      card.querySelector("button").onclick = async () => {
+        if (isGeneric) {
+          if (_latestMcpSnippet && navigator.clipboard) {
+            navigator.clipboard.writeText(_latestMcpSnippet).catch(() => {});
+          }
+          $("#agentConnBox").classList.add("hidden");
+          $("#aiCfgBox").classList.remove("hidden");
+          $("#cfgBaseUrl").value = "https://api.deepseek.com/v1";
+          $("#cfgModel").value = "deepseek-chat";
+          showToast("已复制通用 MCP JSON，并已为你切到 DeepSeek 预设！");
+          return;
+        }
+        const method = c.connected ? "DELETE" : "POST";
+        const r = await fetch(`/api/mcp/connect/${c.id}`, { method });
+        const out = await r.json();
+        await loadAgentClientsUI();
+        showToast(out.message || "操作完成", 3500);
+      };
+      grid.appendChild(card);
+    }
+  } catch {}
+}
+
 // ---------- AI Config, Vision Tagging & Natural-Language Director ----------
 async function loadAiConfigUI() {
   try {
@@ -1412,7 +1463,20 @@ function init() {
   $("#btnOpenAi").onclick = openAi;
   $("#aiModal").onclick = (e) => { if (e.target.id === "aiModal") closeAi(); };
   $("#btnRunAi").onclick = () => { runAiPrompt(); closeAi(); };
-  $("#btnToggleAiCfg").onclick = () => $("#aiCfgBox").classList.toggle("hidden");
+  $("#btnToggleAgents").onclick = () => {
+    $("#aiCfgBox").classList.add("hidden");
+    $("#agentConnBox").classList.toggle("hidden");
+    if (!$("#agentConnBox").classList.contains("hidden")) loadAgentClientsUI();
+  };
+  $("#btnToggleAiCfg").onclick = () => {
+    $("#agentConnBox").classList.add("hidden");
+    $("#aiCfgBox").classList.toggle("hidden");
+  };
+  $("#btnCopyMcpJson").onclick = () => {
+    if (_latestMcpSnippet && navigator.clipboard) {
+      navigator.clipboard.writeText(_latestMcpSnippet).then(() => showToast("已复制标准 MCP JSON 到剪贴板"));
+    }
+  };
   $("#btnSaveAiCfg").onclick = saveAiConfigUI;
   $("#btnBatchVisionTag").onclick = () => { closeAi(); runBatchVisionTag(); };
   $$(".ai-preset-btn").forEach((b) => {

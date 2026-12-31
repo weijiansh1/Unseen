@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Unseen · Local-First Video Editing Workbench</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.2" />
 </head>
 <body>
   <div id="app" class="nle-shell">
@@ -406,7 +406,18 @@
         <svg class="cmd-icon" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10.5l-5.2 3.4 1.9 6.1L12 16.5 7.3 20l1.9-6.1L4 10.5l6.1-1.7z"/></svg>
         <input id="aiPromptInput" class="cmd-input" type="text" placeholder="直接对 AI 导演说话（如：挑最好的 5 个镜头按 BPM 卡点，最后 8 秒做左屏花絮右屏滚字）" />
         <button id="btnRunAi" class="btn-primary compact">执行</button>
-        <button id="btnToggleAiCfg" class="btn-subtle compact" title="配置 OpenAI / Gemini / DeepSeek / Ollama">模型设置</button>
+        <button id="btnToggleAgents" class="btn-subtle compact accent-green" title="一键连接 Antigravity / Codex / Claude Code / DeepSeek">连接 Agent</button>
+        <button id="btnToggleAiCfg" class="btn-subtle compact" title="配置 OpenAI / Gemini / DeepSeek / Ollama">API 设置</button>
+      </div>
+
+      <!-- One-Click Local Agent MCP Connector Panel -->
+      <div id="agentConnBox" class="ai-cfg-box hidden">
+        <div class="cmd-section-label" style="padding:0 0 8px;">一键连接本机 Coding Agent（免额外 API Key，修改时间线实时热同步）</div>
+        <div id="agentCardsGrid" class="agent-grid"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
+          <span class="insp-sub" style="margin:0;">写入前自动生成 .bak 备份；首次连接后重启对应 Agent 生效</span>
+          <button id="btnCopyMcpJson" class="btn-subtle compact">复制通用 MCP JSON</button>
+        </div>
       </div>
 
       <!-- Collapsible LLM API Config Panel -->
@@ -503,6 +514,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=3.1"></script>
+  <script src="/static/app.js?v=3.2"></script>
 </body>
 </html>

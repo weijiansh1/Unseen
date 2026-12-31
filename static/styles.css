@@ -428,6 +428,17 @@ button { font-family: inherit; color: inherit; }
 .cmd-item:hover { background: var(--bg-hover); }
 .cmd-hint { font-size: 11px; color: var(--text-muted); }
 .ai-cfg-box { padding: 12px 14px; border-bottom: 1px solid var(--border); background: #13151c; }
+.agent-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.agent-card {
+  background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;
+}
+.agent-card.connected { border-color: rgba(16,185,129,.55); }
+.agent-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.agent-name { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+.agent-status { font-size: 10px; padding: 1px 6px; border-radius: 10px; background: var(--bg-panel); color: var(--text-muted); }
+.agent-status.on { background: rgba(16,185,129,.18); color: #34d399; }
+.agent-note { font-size: 10px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ai-score-tag {
   position: absolute; left: 4px; bottom: 4px; font-size: 9px; padding: 1px 4px;
   border-radius: 3px; background: rgba(139,92,246,.28); color: #ddd6fe; border: 1px solid rgba(139,92,246,.5);
