@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Unseen · Local-First Video Editing Workbench</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3.2" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.3" />
 </head>
 <body>
   <div id="app" class="nle-shell">
@@ -180,11 +180,35 @@
         </div>
       </section>
 
-      <!-- Right: Inspector -->
+      <!-- Right: Inspector / AI Chat Dual-Tab Panel -->
       <aside class="panel inspector-panel">
         <div class="panel-header">
-          <span class="panel-title">检查器</span>
+          <div class="right-panel-tabs" id="rightPanelTabs">
+            <button class="rp-tab active" data-rtab="inspector">检查器</button>
+            <button class="rp-tab" data-rtab="chat">AI 对话</button>
+          </div>
           <span id="inspTrackBadge" class="track-pill hidden">V1</span>
+        </div>
+
+        <div id="rightChatView" class="chat-view hidden">
+          <div id="chatMessages" class="chat-messages">
+            <div class="chat-msg ai">
+              <div class="chat-bubble">你好，我是 Unseen AI 剪辑导演。可直接多轮指挥我修改当前时间线，例如：<br/>• 把 40 秒之后的片段删掉<br/>• 全部应用晚霞电影调色<br/>• 最后做成左屏花絮右屏滚字</div>
+            </div>
+          </div>
+          <div class="chat-quick-row">
+            <button class="chat-pill" data-cmd="做成左屏花絮右屏滚字">左屏滚字</button>
+            <button class="chat-pill" data-cmd="全部加晚霞电影调色">晚霞调色</button>
+            <button class="chat-pill" data-cmd="按BPM踩点">BPM踩点</button>
+            <button class="chat-pill" data-cmd="音乐自动闪避">人声闪避</button>
+          </div>
+          <div class="chat-input-box">
+            <textarea id="chatInput" rows="2" class="ctrl-textarea chat-ta" placeholder="输入剪辑指令，Enter 发送..."></textarea>
+            <div class="chat-input-foot">
+              <button id="btnChatCfg" class="btn-ghost" style="height:22px;font-size:10px;padding:0 5px;">连接 Agent / API</button>
+              <button id="btnChatSend" class="btn-primary compact">发送</button>
+            </div>
+          </div>
         </div>
 
         <div id="inspectorEmpty" class="inspector-empty">
@@ -514,6 +538,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=3.2"></script>
+  <script src="/static/app.js?v=3.3"></script>
 </body>
 </html>

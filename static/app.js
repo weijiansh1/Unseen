@@ -23,6 +23,7 @@ const state = {
   gpuEncoder: null,
   liveRev: 0,
   isDragging: false,
+  rightTab: "inspector",
   undoStack: [],
   redoStack: [],
 };
@@ -400,9 +401,27 @@ async function runBatchVisionTag() {
   showToast(`AI 视觉看片完成：已为 ${ok} 个素材生成语义标签与评分`);
 }
 
-async function runAiPrompt(promptText) {
+function appendChatMsg(role, text, showUndoBtn = false) {
+  const box = $("#chatMessages");
+  if (!box) return;
+  const wrap = document.createElement("div");
+  wrap.className = `chat-msg ${role}`;
+  wrap.innerHTML = `<div class="chat-bubble">${text.replace(/\n/g, "<br/>")}</div>`;
+  if (showUndoBtn) {
+    const uBtn = document.createElement("button");
+    uBtn.className = "chat-undo-btn";
+    uBtn.textContent = "↶ 撤销这一步";
+    uBtn.onclick = undo;
+    wrap.appendChild(uBtn);
+  }
+  box.appendChild(wrap);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function runAiPrompt(promptText, fromChat = false) {
   const prompt = (promptText ?? $("#aiPromptInput").value).trim();
   if (!prompt) return showToast("请输入剪辑指令或点击快捷模板");
+  if (fromChat) appendChatMsg("user", prompt);
   showToast("AI 导演正在思考并编排时间线...", 3500);
   try {
     const res = await fetch("/api/ai-command", {
@@ -421,8 +440,10 @@ async function runAiPrompt(promptText) {
     pushUndo();
     state.clips = data.clips;
     renderAll();
+    if (fromChat) appendChatMsg("ai", data.summary, true);
     showToast("✨ " + data.summary, 4000);
   } catch (e) {
+    if (fromChat) appendChatMsg("ai", "执行失败：" + e.message);
     showToast("AI 指令执行失败: " + e.message);
   }
 }
@@ -830,10 +851,16 @@ async function pollLiveWorkspace(isInitial = false) {
 
 // ---------- Inspector ----------
 function renderInspector() {
-  const c = primarySelected();
+  const isChat = state.rightTab === "chat";
   const empty = $("#inspectorEmpty");
   const body = $("#inspectorBody");
   const pill = $("#inspTrackBadge");
+  $("#rightChatView").classList.toggle("hidden", !isChat);
+  if (isChat) {
+    empty.classList.add("hidden"); body.classList.add("hidden"); pill.classList.add("hidden");
+    return;
+  }
+  const c = primarySelected();
   if (!c) {
     empty.classList.remove("hidden"); body.classList.add("hidden"); pill.classList.add("hidden");
     $("#activeClipBadge").textContent = "未选中片段";
@@ -1463,6 +1490,34 @@ function init() {
   $("#btnOpenAi").onclick = openAi;
   $("#aiModal").onclick = (e) => { if (e.target.id === "aiModal") closeAi(); };
   $("#btnRunAi").onclick = () => { runAiPrompt(); closeAi(); };
+  // Right Panel Dual-Tab (Inspector | AI Chat)
+  $$("#rightPanelTabs .rp-tab").forEach((t) => {
+    t.onclick = () => {
+      $$("#rightPanelTabs .rp-tab").forEach((x) => x.classList.remove("active"));
+      t.classList.add("active");
+      state.rightTab = t.dataset.rtab;
+      renderInspector();
+      if (state.rightTab === "chat") setTimeout(() => $("#chatInput").focus(), 30);
+    };
+  });
+  const sendChat = () => {
+    const txt = $("#chatInput").value.trim();
+    if (!txt) return;
+    $("#chatInput").value = "";
+    runAiPrompt(txt, true);
+  };
+  $("#btnChatSend").onclick = sendChat;
+  $("#chatInput").onkeydown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); }
+  };
+  $$(".chat-pill").forEach((p) => (p.onclick = () => runAiPrompt(p.dataset.cmd, true)));
+  $("#btnChatCfg").onclick = () => {
+    openAi();
+    $("#aiCfgBox").classList.add("hidden");
+    $("#agentConnBox").classList.remove("hidden");
+    loadAgentClientsUI();
+  };
+
   $("#btnToggleAgents").onclick = () => {
     $("#aiCfgBox").classList.add("hidden");
     $("#agentConnBox").classList.toggle("hidden");
